@@ -1126,7 +1126,7 @@ var S = {
   lfo1:{ rate:5.5, shape:0, pitch:0, filter:0, amp:0, fade:0.4, retrig:true },
   lfo2:{ rate:0.35, shape:0, pitch:0, filter:0, amp:0 },
   subVol:0, subWave:0,           // 0 sine, 1 triangle, 2 square
-  filterDrive:0.5, bendRange:2, legato:true, glideMode:0, velAmt:0.5,
+  filterDrive:0.25, bendRange:2, legato:true, glideMode:0, velAmt:0.5,
   poly:false,            // false = authentic mono, true = 6-voice poly
   arp:{ on:false, pattern:0, bpm:112, division:1, octaves:0, gate:0.8 },
   fx:{
@@ -2575,12 +2575,12 @@ function ensureAudio(){
 
   var master=AC.createGain(); master.gain.value=0;
   var comp=AC.createDynamicsCompressor();
-  comp.threshold.value=-14; comp.ratio.value=6; comp.attack.value=0.003; comp.release.value=0.18;
+  comp.threshold.value=-6; comp.ratio.value=3; comp.attack.value=0.003; comp.release.value=0.18;
   var analyser=AC.createAnalyser(); analyser.fftSize=2048;
   master.connect(comp); comp.connect(analyser); analyser.connect(AC.destination);
 
   var vca=AC.createGain(); vca.gain.value=0;
-  var postSat=AC.createWaveShaper(); postSat.curve=saturationCurve(1.4); postSat.oversample="2x";
+  var postSat=AC.createWaveShaper(); postSat.curve=saturationCurve(0.35); postSat.oversample="2x";
   vca.connect(postSat);
 
   /* ----- FX chain: Drive -> Chorus -> Phaser -> Delay -> Reverb -> master ----- */
@@ -2855,7 +2855,7 @@ function applyMixer(){
   if(S.noiseOn) sum+=S.noiseVol*0.7;
   if(S.extOn) sum+=S.extVol*1.2;
   sum+=S.subVol*0.6;
-  nodes.drive.curve=saturationCurve((1.2+sum*1.5)*(0.45+S.filterDrive*1.1));
+  nodes.drive.curve=saturationCurve((0.25+sum*0.35)*(0.2+S.filterDrive*0.8));
   applyPolyMixer();
 }
 function applyModRouting(){
@@ -3180,7 +3180,7 @@ function applyPolyMixer(){
   if(S.noiseOn) sum+=S.noiseVol*0.7;
   if(S.extOn) sum+=S.extVol*1.2;
   sum+=S.subVol*0.6;
-  var curve=saturationCurve((1.2+sum*1.5)*(0.45+S.filterDrive*1.1));
+  var curve=saturationCurve((0.25+sum*0.35)*(0.2+S.filterDrive*0.8));
   polyVoices.forEach(function(v){
     for(var i=0;i<3;i++)
       v.oscGains[i].gain.setTargetAtTime(S.osc[i].on?S.osc[i].vol*0.34:0,t,0.015);
