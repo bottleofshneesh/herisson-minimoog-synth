@@ -3038,7 +3038,13 @@ function noteOff(midi){
         }
       }
     }
-    // transpose mode: releasing a key changes nothing, the root stays latched
+    if(S.seq.kbTranspose){
+      // mono/legato transpose: last-note priority from the held stack.
+      // Hold A, press B -> pattern in B. Release B while A is still
+      // held -> glide back to A. Release all -> stay latched on the
+      // last root (no new note, no retrigger either way).
+      if(held.length) seqTransposeTo(held[held.length-1]);
+    }
     paintKeys(); return;
   }
   if(S.poly){ polyNoteOff(midi); paintKeys(); return; }
