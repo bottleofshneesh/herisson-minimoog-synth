@@ -1175,7 +1175,7 @@ var SEQ_EDIT_HINTS=[
 ];
 var seqRootMidi=45, seqStepIdx=0, seqNextTime=0, seqGateOpen=false, seqGateOffTime=0;
 var seqRatchet=null, seqPlayhead=-1, seqAccent=0, seqGlideTau=0, seqCurrentNote=null;
-var seqEditMode=0, seqCells=[], seqPlayRefresh=null, tapTimes=[];
+var seqEditMode=0, seqCells=[], seqPlayRefresh=null, tapTimes=[], seqPaintQueued=false;
 var seqPlayOverMidi=null; // key played over the pattern while transpose is off
 function SS(deg,o){
   o=o||{};
@@ -2125,7 +2125,7 @@ function seqShiftSemis(){ return seqRootMidi-S.seq.root; }
 function seqSetEffectiveRoot(midi){
   midi=clamp(Math.round(midi),12,96);
   var delta=midi-seqRootMidi;
-  if(delta!==0 && S.seq.playing && seqGateOpen && seqPlayhead>=0){
+  if(delta!==0 && S.seq.playing && seqPlayhead>=0){
     var step=S.seq.steps[seqPlayhead];
     // Transpose = only move the pitch of the note that is already
     // sounding (also in its short fade-out/release). No new note, no
@@ -2141,7 +2141,14 @@ function seqSetEffectiveRoot(midi){
     }
   }
   seqRootMidi=midi;
-  paintSeqLabels(); paintKeys();
+  // Audio pitch above changes immediately; DOM repaint is coalesced to
+  // one animation frame so fast legato transpose cannot jank the UI.
+  if(!seqPaintQueued){
+    seqPaintQueued=true;
+    requestAnimationFrame(function(){
+      seqPaintQueued=false; paintSeqLabels(); paintKeys();
+    });
+  }
 }
 function seqTransposeTo(midi){ seqSetEffectiveRoot(midi); }
 function seqResetRoot(){ seqSetEffectiveRoot(S.seq.root); }
@@ -2149,9 +2156,13 @@ function seqSetPatternRoot(midi){
   S.seq.root=clamp(Math.round(midi),33,57);
   seqSetEffectiveRoot(S.seq.root);
 }
+var seqTransposePaintSig="";
 function paintSeqTranspose(){
   var btn=$("seqTransposeBtn"), read=$("seqTransposeRead"), reset=$("seqRootReset");
   if(!btn||!read||!reset) return;
+  var sig=[S.seq.kbTranspose,S.seq.playing,seqRootMidi,S.seq.root].join("|");
+  if(sig===seqTransposePaintSig) return;
+  seqTransposePaintSig=sig;
   var on=!!S.seq.kbTranspose, shift=seqShiftSemis();
   btn.setAttribute("aria-pressed",on?"true":"false");
   btn.textContent=(on?"●":"○")+" Keyboard transponiert: "+(on?"AN":"AUS");
@@ -2167,7 +2178,8 @@ function paintSeqTranspose(){
     read.innerHTML=now+" · "+(S.seq.playing
       ? "Taste drücken (Bildschirm, Computertastatur oder DP201) → "+
         "<b>ganzes Pattern</b> verschiebt sich dahin, Steps bleiben "+
-        "unverändert. Tippen reicht, Loslassen ändert nix :3"
+        "unverändert. Mono-Legato: neue Taste loslassen und alte noch "+
+        "halten = zurück zur alten Root :3"
       : "Sequencer mit Play/Leertaste starten, dann Taste drücken → "+
         "ganzes Pattern verschiebt sich dahin :3");
   } else {
@@ -2208,15 +2220,20 @@ function paintSeqStep(idx){
   else if(seqEditMode===2){ fillPct=st.gate*100; label=Math.round(st.gate*100)+"%"; }
   else if(seqEditMode===3){ fillPct=st.prob*100; label=Math.round(st.prob*100)+"%"; }
   else { fillPct=st.ratchet/4*100; label="×"+st.ratchet; }
-  cell.fill.style.height=clamp(fillPct,4,100)+"%";
-  cell.note.textContent=label;
-  cell.pad.setAttribute("aria-pressed",st.on?"true":"false");
-  cell.pad.setAttribute("aria-label","Step "+(idx+1)+" "+
+  var fillH=clamp(fillPct,4,100)+"%";
+  if(cell._fillH!==fillH){ cell._fillH=fillH; cell.fill.style.height=fillH; }
+  if(cell._label!==label){ cell._label=label; cell.note.textContent=label; }
+  var pressed=st.on?"true":"false";
+  if(cell._pressed!==pressed){
+    cell._pressed=pressed; cell.pad.setAttribute("aria-pressed",pressed);
+  }
+  var aria="Step "+(idx+1)+" "+
     (st.on?seqNoteLabel(seqStepNote(st)):"aus")+
     (st.accent?", Accent":"")+(st.slide?", Slide":"")+
     ", Velocity "+Math.round(st.vel*100)+" Prozent, Gate "+Math.round(st.gate*100)+
     " Prozent, Wahrscheinlichkeit "+Math.round(st.prob*100)+
-    " Prozent, Ratchet ×"+st.ratchet);
+    " Prozent, Ratchet ×"+st.ratchet;
+  if(cell._aria!==aria){ cell._aria=aria; cell.pad.setAttribute("aria-label",aria); }
 }
 function paintSeqLabels(){
   for(var i=0;i<seqCells.length;i++) paintSeqStep(i);
@@ -2965,7 +2982,6 @@ function noteOn(midi, vel){
       // transpose only: the stored steps never change, the whole pattern
       // shifts so its root becomes the pressed note (C,C,C' + D = D,D,D')
       seqTransposeTo(midi);
-      paintKeys();
       return;
     }
     // transpose off: the keyboard plays normally over the pattern
@@ -3435,9 +3451,13 @@ function frame(ts){
   var tremolo=
     (1-S.lfo1.amp*0.35*lfo1Scale)*(1+lfoValue[0]*S.lfo1.amp*0.65*lfo1Scale) *
     (1-S.lfo2.amp*0.35)*(1+lfoValue[1]*S.lfo2.amp*0.65);
-  var led1=$("lfo1Led"), led2=$("lfo2Led");
-  if(led1) led1.style.opacity=(0.2+0.8*(lfoValue[0]*0.5+0.5)).toFixed(2);
-  if(led2) led2.style.opacity=(0.2+0.8*(lfoValue[1]*0.5+0.5)).toFixed(2);
+  ledPaintTimer-=dt;
+  if(ledPaintTimer<=0){
+    ledPaintTimer=0.05; // 20 fps is plenty for lamps, saves iPad layout work
+    var led1=$("lfo1Led"), led2=$("lfo2Led");
+    if(led1) led1.style.opacity=(0.2+0.8*(lfoValue[0]*0.5+0.5)).toFixed(2);
+    if(led2) led2.style.opacity=(0.2+0.8*(lfoValue[1]*0.5+0.5)).toFixed(2);
+  }
 
   // --- step sequencer scheduler (wins over the arpeggiator)
   if(S.seq.playing){
@@ -3636,11 +3656,12 @@ function frame(ts){
     lamp.classList.toggle("lit", hot && Math.random()>0.25);
   }
 
-  drawScope();
+  scopePaintTimer-=dt;
+  if(scopePaintTimer<=0){ scopePaintTimer=1/30; drawScope(); }
   updateDriftRead(driftEff,warm,age);
 }
 
-var driftReadTimer=0;
+var driftReadTimer=0, ledPaintTimer=0, scopePaintTimer=0, scopeData=null;
 function updateDriftRead(drift,warm,age){
   var now=performance.now();
   if(now-driftReadTimer<220) return;
@@ -3683,7 +3704,9 @@ function drawScope(){
   scopeCtx.moveTo(w/2,0); scopeCtx.lineTo(w/2,h);
   scopeCtx.stroke();
   if(!nodes) return;
-  var data=new Uint8Array(nodes.analyser.fftSize);
+  if(!scopeData || scopeData.length!==nodes.analyser.fftSize)
+    scopeData=new Uint8Array(nodes.analyser.fftSize);
+  var data=scopeData;
   nodes.analyser.getByteTimeDomainData(data);
   scopeCtx.strokeStyle="#c9bdf0"; scopeCtx.lineWidth=2.4;
   scopeCtx.shadowColor="rgba(160,130,255,.8)"; scopeCtx.shadowBlur=9;
@@ -3773,8 +3796,10 @@ function bindKey(el,midi){
 })();
 function paintKeys(){
   Object.keys(keyEls).forEach(function(m){
-    keyEls[m].classList.toggle("down",
-      held.indexOf(+m)>=0 || (S.seq.playing && seqCurrentNote===+m));
+    var down=held.indexOf(+m)>=0 || (S.seq.playing && seqCurrentNote===+m);
+    if(keyEls[m]._down!==down){
+      keyEls[m]._down=down; keyEls[m].classList.toggle("down",down);
+    }
   });
 }
 $("octDown").addEventListener("click",function(){
