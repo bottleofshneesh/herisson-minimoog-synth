@@ -2127,11 +2127,17 @@ function seqSetEffectiveRoot(midi){
   var delta=midi-seqRootMidi;
   if(delta!==0 && S.seq.playing && seqGateOpen && seqPlayhead>=0){
     var step=S.seq.steps[seqPlayhead];
-    // a step note is sounding right now: shift it along immediately,
-    // so the transpose is audible mid-step, not only at the next step
-    if(step && step.on && seqCurrentNote===seqStepNote(step)){
+    // Transpose = only move the pitch of the note that is already
+    // sounding (also in its short fade-out/release). No new note, no
+    // envelope retrigger, no rhythm shift: glide/switch the pitch
+    // in place, exactly as it is playing.
+    if(step && step.on && seqCurrentNote!==null){
       targetMidi=clamp(targetMidi+delta,12,108);
       seqCurrentNote=clamp(seqCurrentNote+delta,12,108);
+      // short pitch glide into the transposed pitch, even when the
+      // global glide knob is at 0, so it slides instead of jumping
+      // as a fresh attack
+      if(!seqGlideTau || seqGlideTau<0.06) seqGlideTau=0.06;
     }
   }
   seqRootMidi=midi;
