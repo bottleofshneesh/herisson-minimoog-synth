@@ -3009,13 +3009,13 @@ function noteOn(midi, vel){
     if(S.glide<0.01 || S.glideMode!==0) currentMidi=midi;
     envGate(fEnvState,true); envGate(vEnvState,true);
     lfoFadeState=0;
-    if(S.lfo1.retrig) lfoPhase[0]=0;
+    if(S.lfo1.retrig){ lfoPhase[0]=0; lfoFadeState=0; }
     if(S.arp.on){ arpStep=0; if(AC) arpNextTime=AC.currentTime; }
   } else if(!S.legato && !S.arp.on){
     // retrigger mode: every new note restarts the contours
     envGate(fEnvState,true); envGate(vEnvState,true);
     lfoFadeState=0;
-    if(S.lfo1.retrig) lfoPhase[0]=0;
+    if(S.lfo1.retrig){ lfoPhase[0]=0; lfoFadeState=0; }
   }
   paintKeys();
 }
@@ -3271,7 +3271,7 @@ function polyNoteOn(midi, vel){
   targetMidi=midi;
   if(held.length===1){
     gate=true; lfoFadeState=0;
-    if(S.lfo1.retrig) lfoPhase[0]=0;
+    if(S.lfo1.retrig){ lfoPhase[0]=0; lfoFadeState=0; }
     if(S.arp.on){ arpStep=0; if(AC) arpNextTime=AC.currentTime; }
   }
   if(S.arp.on) return; // the scheduler triggers voices, not the key
@@ -3441,7 +3441,7 @@ function frame(ts){
     var fadeTau=Math.max(S.lfo1.fade,0.001)/2.5;
     lfoFadeState+=(1-lfoFadeState)*(1-Math.exp(-dt/fadeTau));
   } else lfoFadeState=0;
-  var lfo1Scale=S.lfo1.fade<0.02?1:lfoFadeState;
+  var lfo1Scale=lfoFadeState;
   var lfoPitchCents=
     lfoValue[0]*Math.pow(S.lfo1.pitch,1.5)*600*lfo1Scale +
     lfoValue[1]*Math.pow(S.lfo2.pitch,1.5)*600;
